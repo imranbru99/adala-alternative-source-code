@@ -154,6 +154,7 @@ func (s *service) spent(project int64) int64 {
 
 var (
 	errMoney = platform.UserError("The monthly budget of the project does not allow another request.")
+	errTwice = platform.UserError("The model is already writing a paragraph for this project. Wait for its answer.")
 	errBusy  = errors.New("the item is already being asked about")
 )
 
@@ -170,6 +171,9 @@ func (s *service) reserve(p project, item, guideID, trial int64, purpose string,
 		}
 		if purpose == "label" && t.Int("SELECT COUNT(*) FROM items i WHERE id=? AND ask=1 AND NOT EXISTS(SELECT 1 FROM requests q WHERE q.item_id=i.id AND q.purpose='label' AND q.status IN ('sent','unknown'))", item) == 0 {
 			return errBusy
+		}
+		if purpose == "proposal" && t.Int("SELECT COUNT(*) FROM requests WHERE project_id=? AND purpose='proposal' AND status='sent'", p.id()) > 0 {
+			return errTwice
 		}
 		var err error
 		id, err = t.Insert("requests", r)
@@ -201,6 +205,9 @@ func (s *service) send(p project, item, guideID, trial int64, purpose string, ms
 		return "", "", err
 	}
 	end := func(status string, cost, tokens int64, say, raw string) {
+		if item == 0 {
+			raw = "" // it may repeat items, and could not be found when one of them is deleted
+		}
 		if _, err := s.a.DB.Run("UPDATE requests SET status=?,cost=?,tokens=?,say=?,answer=?,ended_at=? WHERE id=?", status, cost, tokens, say, platform.Trunc(2000, raw), s.now(), id); err != nil {
 			logPanic("request", err)
 		}
@@ -250,6 +257,9 @@ func (s *service) askOnce(p project, item, guideID, trial int64, purpose string,
 	v, _, err := s.send(p, item, guideID, trial, purpose, msgs, read)
 	var r *refused
 	if errors.As(err, &r) {
+		if r.unknown {
+			return "", userErr("%s. The request may have been paid, so it is not repeated by itself.", upper(r.say))
+		}
 		return "", userErr("%s.", upper(r.say))
 	}
 	return v, err

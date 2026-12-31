@@ -342,6 +342,10 @@ func (s *service) prepare() error {
 		if _, err := t.Run("UPDATE requests SET status=CASE purpose WHEN 'label' THEN 'unknown' ELSE 'left' END,ended_at=?,say='the server ended while the request was out; it may have been paid' WHERE status='sent'", s.now()); err != nil {
 			return err
 		}
+		// earlier versions kept the full answer to a proposal, which can repeat items that are deleted by now
+		if _, err := t.Run("UPDATE requests SET answer='' WHERE item_id IS NULL AND answer<>''"); err != nil {
+			return err
+		}
 		_, err := t.Run("UPDATE trials SET status='stopped',ended_at=?,say='The server ended while the trial was running. Start it again; answers that were there already are not kept.' WHERE status='running'", s.now())
 		return err
 	}); err != nil {

@@ -155,7 +155,7 @@ None is needed. Rules, classifier, people, agreement and trials work without one
 
 A project has a price per million tokens and a budget. The highest possible price is set aside before a request leaves, so parallel requests cannot pass the budget. If the server stops while a request is out, it is not sent again until a manager says so. An item is data: a text that gives orders can at worst get a wrong label for itself. It cannot label other items or change budget, guideline or rights.
 
-A labelling request holds the guideline, its examples and the item. A request for wording holds the guideline and some mistakes with their final answers. Neither holds checked answers or names of people.
+A labelling request holds the guideline, its examples and the item. A request for wording holds the guideline and some mistakes with their final answers. Its paragraph lands in a draft, and one that repeats eight words in a row from an item is refused. Neither holds checked answers or names of people.
 
 Set it for the whole server with `LLM_BASE_URL`, `LLM_API_KEY` and `LLM_MODEL`, or per workspace under **Settings**. Keys are stored encrypted with AES-GCM.
 

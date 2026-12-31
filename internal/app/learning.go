@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/imranbru99/adala-alternative-source-code/internal/agree"
 	"github.com/imranbru99/adala-alternative-source-code/internal/learn"
@@ -186,14 +187,14 @@ func (s *service) learnRoutes() {
 			if len(ms) == 0 {
 				return userErr("There are no mistakes to learn from.")
 			}
+			if len([]rune(g.Text))+3+maxWording > maxGuide { // before anything is paid
+				return userErr("The guideline would become too long. Shorten it first.")
+			}
 			words, err := s.askWording(p, ms)
 			if err != nil {
 				return err
 			}
 			g.Text += "\n\n" + words
-			if len([]rune(g.Text)) > maxGuide {
-				return userErr("The guideline would become too long.")
-			}
 			origin, notes = "model", []string{"A paragraph written by the model from " + strconv.Itoa(len(ms)) + " groups of mistakes"}
 		} else {
 			if p.S.Kind != scheme.One {
@@ -369,11 +370,30 @@ func (s *service) trial(t Row) error {
 	return nil
 }
 
+const maxWording = 1500
+
+// repeats reports whether a text takes over eight words in a row from an item, or a whole shorter item of at least four.
+// Such a copy would stay in the guideline when the item is deleted.
+func repeats(text, item string) bool {
+	words := func(s string) []string {
+		return strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsNumber(r) && !unicode.IsMark(r) })
+	}
+	all, ws := " "+strings.Join(words(text), " ")+" ", words(item)
+	n := min(len(ws), 8)
+	for i := 0; n >= 4 && i+n <= len(ws); i++ {
+		if strings.Contains(all, " "+strings.Join(ws[i:i+n], " ")+" ") {
+			return true
+		}
+	}
+	return false
+}
+
 // askWording lets the model write a paragraph for the guideline.
 func (s *service) askWording(p project, ms []mistake) (string, error) {
-	list := []any{}
+	list, texts := []any{}, []string{}
 	for _, m := range ms[:min(len(ms), 6)] {
 		for _, r := range m.Items[:min(len(m.Items), 3)] {
+			texts = append(texts, r.S("text"))
 			list = append(list, map[string]string{"item": platform.Trunc(1000, r.S("text")), "machine": m.Given, "people": r.S("answer")})
 		}
 	}
@@ -386,7 +406,11 @@ func (s *service) askWording(p project, ms []mistake) (string, error) {
 		if json.Unmarshal([]byte(inner(raw)), &v) != nil || strings.TrimSpace(v.Paragraph) == "" {
 			return "", "", errors.New("the answer did not have the expected form")
 		}
-		return platform.Trunc(1500, strings.TrimSpace(v.Paragraph)), "", nil
+		words := strings.Join(strings.Fields(v.Paragraph), " ") // one paragraph: no headings, lists or examples of its own
+		if slices.ContainsFunc(texts, func(x string) bool { return repeats(words, x) }) {
+			return "", "", errors.New("the model repeated an item instead of a general rule")
+		}
+		return platform.Trunc(maxWording, words), "", nil
 	})
 	return text, err
 }
